@@ -66,7 +66,7 @@ static void lx_register()
     // rfom_trophies.cpp
     lx_add(0, "trophytoast", "Achievement notifications",
            "A notification in the corner of the game window when you earn an achievement (unofficial trophy), "
-           "checked from your profile save every few seconds. Off hides it; achievements are still recorded (see "
+           "triggered live by game events. Off hides it; achievements are still recorded (see "
            "the Achievements page).",
            "RFOM_TROPHY_TOAST", on_def);
     lx_add(0, "trophystyle", "Achievement pop-up style",

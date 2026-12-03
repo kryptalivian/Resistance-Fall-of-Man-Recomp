@@ -13,11 +13,8 @@
 //   - never announce a trophy that the Saved Games record already has,
 //   - award the platinum once every trophy that counts towards it is unlocked.
 //
-// The port's fan-made achievements (rfom_achievements.h, the launcher's Achievements page) pop up in
-// game too: a watcher reads PROFILE.SAV whenever the game writes it and announces what is earned but
-// not yet in Saved Games\Resistance Fall of Man\achievements_announced.txt (one name per line), so an
-// unlock saved just before the front end / game hand-over is announced by the next process. Without
-// that file (the first run with this) whatever the first readable save has is taken as announced.
+// Fan-made achievements are awarded by live hooks in the lifted game routines. PROFILE.SAV is read
+// once at startup only to establish a silent baseline; it is never polled as an unlock source.
 // PORT_TROPHY_TEST=1: a few seconds after start-up, one sample pop-up per grade.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -27,6 +24,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #include "rfom_trophy_data.h"
@@ -49,6 +47,132 @@ std::mutex s_mtx;
 std::string s_loaded_comm;
 std::vector<rft::Trophy> s_list;
 std::string s_title;
+
+struct PendingAchievement { std::string name; unsigned long long ticket; };
+std::mutex s_achievement_mtx;
+std::set<std::string> s_achievement_seen, s_achievement_pending;
+std::vector<PendingAchievement> s_achievement_notices;
+bool s_skill_flags[rfach::NUM_SKILL] = {};
+bool s_chapter_flags[rfach::NUM_CHAPTERS] = {};
+int s_skill_count = 0;
+bool s_superhuman_done = false;
+bool s_achievement_baseline_ready = false;
+
+std::string saved_games_dir();
+std::string profile_path();
+unsigned long long announce_achievement(const rfach::Achievement&, bool);
+
+std::string achievement_record_path()
+{
+    return saved_games_dir() + "\\achievements_announced.txt";
+}
+
+void save_achievement_record_locked()
+{
+    const std::string path = achievement_record_path();
+    SHCreateDirectoryExA(nullptr, saved_games_dir().c_str(), nullptr);
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    for (const auto& name : s_achievement_seen) fprintf(f, "%s\n", name.c_str());
+    fclose(f);
+    MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
+void achievement_baseline()
+{
+    if (FILE* f = fopen(achievement_record_path().c_str(), "rb")) {
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            std::string name = line;
+            while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
+            if (!name.empty()) s_achievement_seen.insert(name);
+        }
+        fclose(f);
+    }
+    rfach::Profile p;
+    if (rfach::load(profile_path().c_str(), p)) {
+        for (int i = 0; i < rfach::NUM_SKILL; ++i) {
+            s_skill_flags[i] = p.bit[i] && rfach::kSkillLevel[i] >= 0;
+            s_skill_count += s_skill_flags[i] ? 1 : 0;
+        }
+        for (int i = 0; i < rfach::NUM_CHAPTERS; ++i)
+            s_chapter_flags[i] = p.chapters[0][i] >= 0 || p.chapters[1][i] >= 0;
+        s_superhuman_done = p.bit[rfach::BIT_SUPERHUMAN_DONE];
+        fprintf(stderr, "[achievement] live tracker baseline loaded silently (%d skill points)\n", s_skill_count);
+    } else {
+        fprintf(stderr, "[achievement] live tracker starting from a new profile\n");
+    }
+}
+
+std::vector<rfach::Achievement> achievement_definitions()
+{
+    rfach::Profile empty;
+    for (int s = 0; s < 2; ++s)
+        for (int c = 0; c < rfach::NUM_CHAPTERS; ++c) empty.chapters[s][c] = -1;
+    return rfach::evaluate(empty);
+}
+
+void award_achievement_locked(size_t index)
+{
+    const auto defs = achievement_definitions();
+    if (index >= defs.size()) return;
+    const auto& a = defs[index];
+    if (s_achievement_seen.count(a.name) || s_achievement_pending.count(a.name)) return;
+    const char* toast_setting = getenv("RFOM_TROPHY_TOAST");
+    if (toast_setting && *toast_setting == '0') {
+        s_achievement_seen.insert(a.name);
+        save_achievement_record_locked();
+        fprintf(stderr, "[achievement] live trigger recorded silently: %s\n", a.name);
+        return;
+    }
+    const unsigned long long ticket = announce_achievement(a, false);
+    if (!ticket) return;
+    s_achievement_pending.insert(a.name);
+    s_achievement_seen.insert(a.name);
+    save_achievement_record_locked();
+    s_achievement_notices.push_back({a.name, ticket});
+    fprintf(stderr, "[achievement] live trigger queued: %s\n", a.name);
+}
+
+void award_platinum_if_complete_locked()
+{
+    const auto defs = achievement_definitions();
+    if (defs.size() != 19) return;
+    for (size_t i = 0; i < 18; ++i)
+        if (!s_achievement_seen.count(defs[i].name) && !s_achievement_pending.count(defs[i].name)) return;
+    award_achievement_locked(18);
+}
+
+void live_achievement_skill(unsigned index)
+{
+    std::lock_guard<std::mutex> lock(s_achievement_mtx);
+    if (index == rfach::BIT_SUPERHUMAN_DONE) {
+        if (!s_superhuman_done) {
+            s_superhuman_done = true;
+            award_achievement_locked(17);
+            award_platinum_if_complete_locked();
+        }
+        return;
+    }
+    if (index >= rfach::NUM_SKILL || rfach::kSkillLevel[index] < 0 || s_skill_flags[index]) return;
+    const int before = s_skill_count;
+    s_skill_flags[index] = true;
+    const int after = ++s_skill_count;
+    static const int thresholds[] = {1, 5, 10, 20, 30, 43};
+    for (unsigned i = 0; i < sizeof(thresholds) / sizeof(thresholds[0]); ++i)
+        if (before < thresholds[i] && after >= thresholds[i]) award_achievement_locked(11 + i);
+    award_platinum_if_complete_locked();
+}
+
+void live_achievement_chapter(unsigned chapter)
+{
+    std::lock_guard<std::mutex> lock(s_achievement_mtx);
+    if (chapter >= rfach::NUM_CHAPTERS || s_chapter_flags[chapter]) return;
+    s_chapter_flags[chapter] = true;
+    award_achievement_locked(chapter);
+    award_platinum_if_complete_locked();
+}
 
 std::string saved_games_dir()
 {
@@ -135,72 +259,22 @@ std::string profile_path()
 DWORD WINAPI achievement_thread(void*)
 {
     Sleep(4000);
-    if (ptp::test_on()) {   // PORT_TROPHY_TEST=1: one of each grade
-        rfach::Profile none;
+    if (ptp::test_on()) {   // PORT_TROPHY_TEST=1: one of each grade; test pops are not recorded
         for (char g : { 'B', 'S', 'G', 'P' })
-            for (const auto& a : rfach::evaluate(none))
+            for (const auto& a : achievement_definitions())
                 if (a.grade == g) { announce_achievement(a, true); break; }
     }
     const char* e = getenv("RFOM_TROPHY_TOAST");
     if (e && *e == '0') return 0;
-    const std::string rec = saved_games_dir() + "\\achievements_announced.txt";
-    std::vector<std::string> seen;
-    bool have_rec = false;
-    if (FILE* f = fopen(rec.c_str(), "rb")) {
-        have_rec = true;
-        char line[256];
-        while (fgets(line, sizeof line, f)) {
-            std::string s = line;
-            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-            if (!s.empty()) seen.push_back(s);
-        }
-        fclose(f);
-    }
-    auto save_rec = [&]() {
-        SHCreateDirectoryExA(nullptr, saved_games_dir().c_str(), nullptr);
-        const std::string tmp = rec + ".tmp";
-        FILE* f = fopen(tmp.c_str(), "wb");
-        if (!f) return;
-        for (const auto& s : seen) fprintf(f, "%s\n", s.c_str());
-        fclose(f);
-        MoveFileExA(tmp.c_str(), rec.c_str(), MOVEFILE_REPLACE_EXISTING);
-    };
-    auto is_seen = [&](const char* n) { for (const auto& s : seen) if (s == n) return true; return false; };
-    // A name goes into the record only once its own pop-up is on screen (dequeued): one still queued
-    // when this process ends (the front end handing over to the game while its window is not in the
-    // foreground) is announced again by the next process. Pop-ups are checked every 250 ms, PROFILE.SAV every 3 s.
-    struct Pending { std::string name; unsigned long long ticket; };
-    std::vector<Pending> unsaved;
-    ULONGLONG stamp = ~0ULL;       // last write time + size seen
-    for (unsigned tick = 0;; Sleep(250), tick++) {
-        bool flushed = false;
-        for (size_t i = 0; i < unsaved.size();)
-            if (rfpf_toast_shown(unsaved[i].ticket)) { seen.push_back(unsaved[i].name); unsaved.erase(unsaved.begin() + i); flushed = true; }
-            else i++;
-        if (flushed) save_rec();
-        if (tick % 12) continue;
-        const std::string path = profile_path();
-        WIN32_FILE_ATTRIBUTE_DATA fa;
-        if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fa)) continue;
-        const ULONGLONG st = ((ULONGLONG)fa.ftLastWriteTime.dwHighDateTime << 32 | fa.ftLastWriteTime.dwLowDateTime) ^ fa.nFileSizeLow;
-        if (st == stamp) continue;
-        Sleep(500);   // let the game finish writing
-        rfach::Profile p;
-        if (!rfach::load(path.c_str(), p)) continue;   // mid-write or not a profile: try again next time
-        stamp = st;
-        if (!have_rec) {   // first run with this: what the first readable save has is not news
-            for (const auto& a : rfach::evaluate(p)) if (a.earned) seen.push_back(a.name);
-            save_rec();
-            have_rec = true;
-            continue;
-        }
-        for (const auto& a : rfach::evaluate(p)) {
-            if (!a.earned || is_seen(a.name)) continue;
-            bool queued = false;
-            for (const auto& u : unsaved) if (u.name == a.name) queued = true;
-            if (queued) continue;
-            if (const unsigned long long t = announce_achievement(a, false)) unsaved.push_back({ a.name, t });
-            else stamp = ~0ULL;   // queue full: look again next time
+    for (;;) {
+        Sleep(250);
+        std::lock_guard<std::mutex> lock(s_achievement_mtx);
+        for (size_t i = 0; i < s_achievement_notices.size();) {
+            const auto notice = s_achievement_notices[i];
+            if (rfpf_toast_shown(notice.ticket)) {
+                s_achievement_pending.erase(notice.name);
+                s_achievement_notices.erase(s_achievement_notices.begin() + i);
+            } else ++i;
         }
     }
 }
@@ -214,3 +288,14 @@ struct TrophyInit {
 } s_init;
 
 } // namespace
+
+extern "C" void rfom_live_achievement_baseline(void)
+{
+    std::lock_guard<std::mutex> lock(s_achievement_mtx);
+    if (s_achievement_baseline_ready) return;
+    achievement_baseline();
+    s_achievement_baseline_ready = true;
+}
+
+extern "C" void rfom_live_achievement_skill(unsigned index) { live_achievement_skill(index); }
+extern "C" void rfom_live_achievement_chapter(unsigned chapter) { live_achievement_chapter(chapter); }

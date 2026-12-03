@@ -648,6 +648,7 @@ static void harness_guest_caller(uint32_t opd, uint64_t a0, uint64_t a1,
 }
 
 extern "C" void cellGame_init_from_paramsfo(const char* sfo_path);
+extern "C" void rfom_live_achievement_baseline(void);
 
 int main(int argc, char** argv)
 {
@@ -749,6 +750,7 @@ int main(int argc, char** argv)
     }
     rfom_crash_init();
     rfom_save_location_init();
+    rfom_live_achievement_baseline();  /* silent baseline after the selected save root is settled */
     rfom_preset_init();
 
     if (!alloc_guest_vm()) {

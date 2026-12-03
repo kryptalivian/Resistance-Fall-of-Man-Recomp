@@ -1,6 +1,6 @@
-// Resistance: Fall of Man PC port: fan-made achievements for the launcher and the in-game pop-ups
-// (rfom_trophies.cpp; the PS3 game has no trophies).
-// Computed read-only from the game's profile save, PROFILE.SAV
+// Resistance: Fall of Man Recomp: fan-made achievement definitions and read-only save progress.
+// Live unlocks are dispatched from the lifted game routines in tools/hooks/game.json and recorded
+// by rfom_trophies.cpp. PROFILE.SAV is only a silent baseline / launcher progress source.
 // (<saves>\dev_hdd0\home\00000001\savedata\BCUS98107_PROFILE\PROFILE.SAV).
 //
 // PROFILE.SAV, as written by the game (decoded from its code, not guessed):
@@ -95,32 +95,35 @@ struct Achievement {
     int have, need;            // progress (need 0 = yes/no)
 };
 
-// The fan-made set. Only what PROFILE.SAV records reliably; never awarded to the game itself (the port
-// only announces them when the save shows them earned).
+static const char* const kChapterNames[NUM_CHAPTERS] = {
+    "York Is Ours", "Out of Grimsby", "Manchester Secured", "Nottingham Held",
+    "Through Cheshire", "Somerset Liberated", "Bristol Evacuated", "Into Bracknell",
+    "London Calling", "London Burning", "Fall of Man"
+};
+
+// The custom set. Save-derived earned values are for the launcher progress display only; live awards
+// are driven by first-time runtime transitions in the game code, never by this evaluator.
 inline std::vector<Achievement> evaluate(const Profile& p)
 {
     std::vector<Achievement> a;
     auto count = [&](const char* n, const char* d, char g, int have, int need) { a.push_back({ n, d, g, have >= need, have < need ? have : need, need }); };
     auto flag = [&](const char* n, const char* d, char g, bool on) { a.push_back({ n, d, g, on, 0, 0 }); };
+    for (int c = 0; c < NUM_CHAPTERS; c++) {
+        const bool done = p.chapters[0][c] >= 0 || p.chapters[1][c] >= 0;
+        flag(kChapterNames[c], c == NUM_CHAPTERS - 1 ? "Complete the final campaign chapter." :
+             "Complete this campaign chapter.", c == NUM_CHAPTERS - 1 ? 'G' : 'B', done);
+    }
     const int sp = p.skill_points, spn = p.skill_points_total ? p.skill_points_total : 43;
-    count("First Mark", "Earn a skill point.", 'B', sp, 1);
+    count("First Mark", "Earn 1 skill point.", 'B', sp, 1);
+    count("Five for the Fight", "Earn 5 skill points.", 'B', sp, 5);
     count("Sharpshooter", "Earn 10 skill points.", 'B', sp, 10);
     count("Veteran", "Earn 20 skill points.", 'S', sp, 20);
     count("Sentinel", "Earn 30 skill points.", 'S', sp, 30);
-    count("Perfectionist", "Earn every skill point.", 'G', sp, spn);
-    count("Point Collector", "Collect 25 skill point points.", 'B', p.points, 25);
-    count("High Scorer", "Collect 75 skill point points.", 'S', p.points, 75);
-    count("Into the Fray", "Finish a campaign chapter.", 'B', p.chapters_done, 1);
-    count("Pushing Back", "Finish 4 campaign chapters.", 'B', p.chapters_done, 4);
-    count("Holding the Line", "Finish 7 campaign chapters.", 'S', p.chapters_done, 7);
-    count("Liberator", "Finish 10 campaign chapters.", 'G', p.chapters_done, 10);
-    flag("Superhuman Ready", "Unlock the Superhuman difficulty.", 'S', p.bit[BIT_SUPERHUMAN_UNLOCKED]);
+    count("Perfectionist", "Earn all 43 skill points.", 'G', sp, spn);
     flag("Superhuman", "Complete the campaign on Superhuman.", 'G', p.bit[BIT_SUPERHUMAN_DONE]);
-    flag("Black Ops", "Unlock the Black Ops skin.", 'S', p.bit[BIT_BLACKOPS_SKIN]);
-    flag("Death's Head", "Unlock the Skull skin.", 'S', p.bit[BIT_SKULL_SKIN]);
     int all = 0;
     for (const auto& x : a) all += x.earned;
-    count("Fall of the Chimera", "Earn every other achievement.", 'P', all, (int)a.size());
+    count("Fall of the Chimera", "Earn all 18 other custom trophies.", 'P', all, 18);
     return a;
 }
 

@@ -576,19 +576,17 @@ The port still carries the same trophy support as the Resistance 2 / 3 ports, fo
 
 ### Achievements (unofficial, fan-made)
 
-The launcher's **Achievements** page (page 8, between Advanced and Saves & tools) shows 16 achievements made up for the port and labelled *Unofficial · fan-made*. They are not part of the game. In game, the port reads the profile save whenever the game writes it and pops up each one the first time it shows up as earned (the ones already announced are listed in `%USERPROFILE%\Saved Games\Resistance Fall of Man\achievements_announced.txt`; on the first run with this, what the save already has is taken as announced). (PS3-style pop-up: a dark rounded box near the top corner (opposite the F3 overlay) that slides in for about 6 s, with a cup in the grade's colour at the left, "You have earned an achievement." and the name below it (scaled to the window height; drawn into the game image, so it also shows in fullscreen, HDR included). Several unlocks queue. `PORT_TROPHY_STYLE=old` (or `RFOM_TROPHY_STYLE=old`; launcher *Achievement pop-up style: Classic*) brings back the older notification with the grade badge and description. `PORT_TROPHY_TEST=1` shows one sample pop-up per grade a few seconds after start-up, to check the look. `RFOM_TROPHY_TOAST=0` turns the pop-ups off.) The page computes them when you open it from your profile save, `...\savedata\BCUS98107_PROFILE\PROFILE.SAV` (the folder the *Save location* setting picks; `PS3_GAMEDATA_ROOT` wins; a save not yet moved to Saved Games is read from `gamedata`). The file is only read, never written. Like the R2 / R3 Trophies pages there is a summary (earned / total, %, per grade) and a grade per achievement (P / G / S / B), with progress such as *7 / 20* for the counted ones. The save has no dates, so none are shown; the page shows when the save was last written.
+The launcher's **Achievements** page lists 19 unofficial, fan-made trophies. They are not part of the original PS3 game. During play, live hooks in the lifted game code award them when a chapter record changes from incomplete to complete, a new skill-point flag is set, or the Superhuman completion flag is set. `PROFILE.SAV` is read once at startup as a silent baseline and remains the launcher’s progress display source; it is never polled to trigger a pop-up. Loading a completed save therefore does not award its old progress. Earned notifications are stored in `%USERPROFILE%\Saved Games\Resistance Fall of Man\achievements_announced.txt`.
 
-| Achievement | Grade | Rule (from PROFILE.SAV) |
+| Trophy | Grade | Live requirement |
 |---|---|---|
-| First Mark, Sharpshooter, Veteran, Sentinel | B, B, S, S | 1 / 10 / 20 / 30 skill points |
-| Perfectionist | G | all 43 skill points (the game's own *all skill points* rule) |
-| Point Collector, High Scorer | B, S | 25 / 75 of the 126 skill-point points |
-| Into the Fray, Pushing Back, Holding the Line, Liberator | B, B, S, G | 1 / 4 / 7 / 10 of the 11 campaign chapters finished (either campaign record) |
-| Superhuman Ready, Superhuman | S, G | the game's *Superhuman unlocked* / *Superhuman completed* flags |
-| Black Ops, Death's Head | S, S | the game's *Black Ops skin* / *Skull skin unlocked* flags |
-| Fall of the Chimera | P | every other achievement |
+| York Is Ours; Out of Grimsby; Manchester Secured; Nottingham Held; Through Cheshire; Somerset Liberated; Bristol Evacuated; Into Bracknell; London Calling; London Burning | B | Complete the corresponding campaign chapter. |
+| Fall of Man | G | Complete the final campaign chapter. |
+| First Mark; Five for the Fight; Sharpshooter; Veteran; Sentinel; Perfectionist | B, B, B, S, S, G | Earn 1, 5, 10, 20, 30, or all 43 skill points. |
+| Superhuman | G | Complete the campaign on Superhuman. |
+| Fall of the Chimera | P | Earn all 18 other fan-made trophies. |
 
-Only what the save records reliably is used (decoded from the game's code: the skill point bit array, the point values and the per-chapter record). Not used: the skill point names (they are localised text), which difficulty a chapter was finished on (the save stores a number per chapter, but the mapping to Casual / Normal / Hard / Superhuman isn't confirmed), the journal / intel, and weapons. Before you have a save it says *Play the game to start earning achievements*.
+The chapter and skill triggers are tied to the game’s live flag-writing routines, with first-time transitions only. Save-derived progress does not itself unlock a trophy. `PORT_TROPHY_TEST=1` still shows sample notifications to check their appearance; it does not record those samples as earned trophies. `RFOM_TROPHY_TOAST=0` hides notifications while retaining live unlock records. The achievements page continues to show progress decoded from the profile save. The save does not identify chapter locations by name, so the chapter names follow the existing project plan; difficulty byte values are not used.
 
 ## Saves
 

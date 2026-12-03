@@ -79,7 +79,7 @@ static std::string lt_date(long long t, bool with_time)
 }
 
 #if LT_R1
-// ---- Fall of Man: fan-made achievements from PROFILE.SAV ----
+// ---- Fall of Man: fan-made achievements (save-derived progress; runtime unlocks are live) ----
 static std::string lt_r1_save_root()
 {
     const char* gd = getenv("PS3_GAMEDATA_ROOT");
@@ -97,12 +97,26 @@ static std::string lt_r1_profile()
     const std::string old = path_of("gamedata") + rel;     // not copied to Saved Games yet (the game does it on start)
     return lt_exists(old) ? old : p;
 }
+static std::string lt_r1_achievement_record()
+{
+    return lt_saved_games() + "\\Resistance Fall of Man\\achievements_announced.txt";
+}
 static void lt_load()
 {
     const std::string path = lt_r1_profile();
     g_lt.rows.clear(); g_lt.status.clear(); g_lt.any_record = false;
     rfach::Profile prof;
     const bool ok = rfach::load(path.c_str(), prof);
+    std::map<std::string, bool> unlocked;
+    if (FILE* f = fopen(lt_r1_achievement_record().c_str(), "rb")) {
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            std::string name = line;
+            while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
+            if (!name.empty()) unlocked[name] = true;
+        }
+        fclose(f);
+    }
     g_lt.any_record = lt_exists(path);
     if (g_lt.any_record && !ok) g_lt.status = prof.error;
     long long mtime = 0;
@@ -111,16 +125,16 @@ static void lt_load()
         ULARGE_INTEGER u; u.LowPart = a.ftLastWriteTime.dwLowDateTime; u.HighPart = a.ftLastWriteTime.dwHighDateTime;
         mtime = (long long)(u.QuadPart / 10000000ULL) - 11644473600LL;
     }
-    g_lt.source = g_lt.any_record ? "From your save, PROFILE.SAV (last saved " + lt_date(mtime, true) + ")."
-                                  : "Computed from your save (PROFILE.SAV) once the game has made one.";
+    g_lt.source = g_lt.any_record ? "Progress from PROFILE.SAV (last saved " + lt_date(mtime, true) + "); unlocks are earned live."
+                                  : "Progress appears after the game creates PROFILE.SAV; unlocks are earned live.";
     int i = 0;
     for (const auto& x : rfach::evaluate(prof)) {
-        LtRow r; r.id = i++; r.grade = x.grade; r.earned = ok && x.earned; r.have = ok ? x.have : 0; r.need = x.need;
+        LtRow r; r.id = i++; r.grade = x.grade; r.earned = unlocked.count(x.name) != 0; r.have = ok ? x.have : 0; r.need = x.need;
         r.name = x.name; r.detail = x.detail;
         g_lt.rows.push_back(r);
     }
 }
-static std::string lt_signature() { return lt_stat(lt_r1_profile()) + val(S_SAVES); }
+static std::string lt_signature() { return lt_stat(lt_r1_profile()) + lt_stat(lt_r1_achievement_record()) + val(S_SAVES); }
 #else
 // ---- Resistance 2 / 3: the game's trophies ----
 static std::string lt_comm_dir()

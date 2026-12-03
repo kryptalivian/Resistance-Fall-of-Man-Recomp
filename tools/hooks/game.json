@@ -1077,6 +1077,39 @@
 "        if (rfom_cheat_ammo((uint32_t)R_3)) ctx->gpr[0] = R_0 = R_9;   /* cheats: Infinite ammo, alt fire */"
 ]
 }
+],
+"func_002B24E8": [
+{
+"at": 51,
+"ctx": "        ctx->gpr[9] = R_9 = R_9 - R_0;",
+"rm": [],
+"add": [
+"        if ((int8_t)vm_read8(R_3 + 0xC) < 0 && (int8_t)R_9 >= 0)",
+"            rfom_live_achievement_chapter((unsigned)(R_29 - 0x1110));"
+]
+}
+],
+"func_002B25CC": [
+{
+"at": 21,
+"ctx": "        ctx->gpr[9] = R_9 = (uint64_t)((R_29 & 0x20) ? 0u : ((uint32_t)R_9 << (R_29 & 0x1F)));",
+"rm": [
+"        ctx->gpr[0] = R_0 = vm_read32(R_3 + 0x0);"
+],
+"add": [
+"        const uint32_t rfom_old_flag_word = vm_read32(R_3 + 0x0);",
+"        ctx->gpr[0] = R_0 = rfom_old_flag_word;"
+]
+},
+{
+"at": 24,
+"ctx": "        vm_write32(R_3 + 0x0, R_0);",
+"rm": [],
+"add": [
+"        if ((rfom_old_flag_word & (uint32_t)R_9) == 0)",
+"            rfom_live_achievement_skill((unsigned)_cs_29);"
+]
+}
 ]
 },
 "preamble": [
@@ -1131,7 +1164,9 @@
 "extern \"C\" uint32_t rfom_movie_skip_unseen(uint32_t seen, uint32_t id);   /* RFOM_CUTSCENE_SKIP_ALL (project/rfom_pcextra.cpp) */",
 "extern \"C\" void rfom_cheat_hurt(uint32_t obj, double old);   /* cheats (project/rfom_cheats.cpp) */",
 "extern \"C\" int rfom_cheat_ammo(uint32_t weapon);",
-"extern \"C\" int rfom_cheat_item(uint32_t player, uint32_t type, int32_t delta);"
+"extern \"C\" int rfom_cheat_item(uint32_t player, uint32_t type, int32_t delta);",
+"extern \"C\" void rfom_live_achievement_skill(unsigned index);",
+"extern \"C\" void rfom_live_achievement_chapter(unsigned chapter);"
 ],
 "header": [
 {
